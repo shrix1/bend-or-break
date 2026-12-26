@@ -1,0 +1,12 @@
+import { Match } from './match.ts';
+const host = document.querySelector<HTMLElement>('.game')!, m = new Match(); await document.fonts.load('900 40px BOB'); await m.init(host.querySelector('canvas')!, host); m.size(innerWidth, innerHeight, 1.25); await m.gfx.build();
+const v = document.createElement('video'); v.src = '/spike/clips/jacks2.webm'; v.muted = v.loop = true; await v.play(); v.currentTime = 4;
+const w = new Worker('/bob/out/trackworker.js', { type: 'module' }), took: number[] = [], late: number[] = [], pics: number[] = []; let busy = true, found = 0; w.onerror = (e) => console.error('worker', e.message);
+w.onmessage = (e) => { busy = false; if (e.data.ready) { (window as any).tracking = true; return; } took.push(e.data.took); late.push(performance.now() - e.data.sent); found += e.data.found; };
+w.postMessage({ init: true, base: location.origin });
+const feed = async () => { if (busy || !(window as any).tracking) return; busy = true; const at = performance.now(), halves = await Promise.all([createImageBitmap(v, 640, 0, 960, 1080, { resizeWidth: 320, resizeHeight: 360 }), createImageBitmap(v, 700, 0, 960, 1080, { resizeWidth: 320, resizeHeight: 360 })]); w.postMessage({ halves, at }, halves); };
+const loop = () => { void feed(); v.requestVideoFrameCallback(loop); }; v.requestVideoFrameCallback(loop);
+let last = performance.now(), every = 1, tick = 0; const loop3d = () => { const t = performance.now(); if (tick++ % every) return; pics.push(t - last); m.step((t - last) / 1000); last = t; m.gfx.render(); }; m.gfx.renderer.setAnimationLoop(loop3d); (window as any).draw = (on: boolean, each = 1, scale = 1.25) => { every = each; m.gfx.size(innerWidth, innerHeight, scale); m.gfx.renderer.setAnimationLoop(on ? loop3d : null); }; void m.go('fight', 6);
+const mid = (a: number[], q: number) => [...a].sort((x, y) => x - y)[Math.floor(a.length * q)]?.toFixed(1);
+(window as any).start = () => { took.length = late.length = pics.length = 0; found = 0; (window as any).t0 = performance.now(); };
+(window as any).stats = () => { const s = (performance.now() - (window as any).t0) / 1000; return { seconds: +s.toFixed(1), tracking_per_second: +(took.length / s).toFixed(1), both_found: `${found}/${took.length * 2}`, tracking_ms: [mid(took, 0.5), mid(took, 0.95)], camera_to_result_ms: [mid(late, 0.5), mid(late, 0.95)], pictures_per_second: +(pics.length / s).toFixed(1), picture_ms_95: mid(pics, 0.95) }; };

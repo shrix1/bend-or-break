@@ -1,0 +1,10 @@
+import { Match } from './match.ts';
+const host = document.querySelector<HTMLElement>('.game')!, m = new Match(); await document.fonts.load('900 40px BOB'); await m.init(host.querySelector('canvas')!, host); m.size(innerWidth, innerHeight, 1.25); await m.gfx.build();
+const v = document.createElement('video'); v.src = '/spike/clips/jacks2.webm'; v.muted = v.loop = true; await v.play(); v.currentTime = 4;
+let w: Worker, busy = true, took: number[] = [], late: number[] = [], pics: number[] = [], found = 0, ok: () => void = () => {};
+w = new Worker('/bob/out/trackworker2.js', { type: 'module' }); w.onerror = (e) => console.error('worker', e.message); w.onmessage = (e) => { if (e.data.ready) { busy = false; ok(); return; } busy = false; took.push(e.data.took); late.push(performance.now() - e.data.sent); found += e.data.found; };
+const loop = () => { if (!busy) { busy = true; const f = new VideoFrame(v); w.postMessage({ frame: f, at: performance.now() }, [f as never]); } v.requestVideoFrameCallback(loop); }; v.requestVideoFrameCallback(loop);
+let last = performance.now(); m.gfx.renderer.setAnimationLoop(() => { const t = performance.now(); pics.push(t - last); m.step((t - last) / 1000); last = t; m.gfx.render(); }); void m.go('fight', 6);
+const q = (a: number[], k: number) => [...a].sort((x, y) => x - y)[Math.floor(a.length * k)]?.toFixed(0);
+(window as any).trial = async (o: object, warm = 1500, time = 3500) => { busy = true; await new Promise<void>((r) => { ok = r; w.postMessage({ init: true, base: location.origin, ...o }); }); await new Promise((r) => setTimeout(r, warm)); took = []; late = []; pics = []; found = 0; const t0 = performance.now(); await new Promise((r) => setTimeout(r, time)); const s = (performance.now() - t0) / 1000; return `tracked ${(took.length / s).toFixed(1)}/s  work ${q(took, 0.5)}/${q(took, 0.95)} ms  from picture to result ${q(late, 0.5)}/${q(late, 0.95)} ms  both found ${found}/${took.length * 2}  3D ${(pics.length / s).toFixed(0)}/s`; };
+(window as any).ready = true;

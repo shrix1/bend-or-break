@@ -1,0 +1,25 @@
+// Bend or Break: the built game behind one password, in one Worker. Deploy it with tools/deploy.sh and nothing else.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "bend-or-break",
+  "account_id": "741e0b7d58326eebd8f219993f452499", // shrix1
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  // one address only: another one would be a second door
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "bend.shrix1.com", "custom_domain": true }],
+  "assets": {
+    "directory": "../dist",
+    "binding": "ASSETS",
+    // a missing file has to be a 404: the start page in its place would be taken for a script
+    "not_found_handling": "none",
+    // always: with anything else the files would be handed out without asking for the password
+    "run_worker_first": true
+  },
+  // for "wrangler dev": else every local request looks like http://bend.shrix1.com and is sent to https
+  "dev": { "host": "localhost" },
+  // the password is a secret and never stands in a file: npx wrangler secret put PASSWORD -c server/wrangler.jsonc
+  // and no request logs: they could hold the header in which it travels
+  "observability": { "enabled": false }
+}

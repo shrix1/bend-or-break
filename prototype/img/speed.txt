@@ -1,0 +1,1 @@
+Alone it needs 24 thousandths of a second per picture for both players, and a camera sends a new one every 33. Beside the whole 3D hall, with this Mac busy on your other sessions, it still followed both players 13 times a second. On a quiet Mac I expect about twice that.

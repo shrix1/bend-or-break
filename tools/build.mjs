@@ -1,0 +1,22 @@
+// node tools/build.mjs [--dev] [--serve] [--out dir] [--url file]: bundles the game into dist/ (or dir); --dev without squeezing it; --serve also serves it on a free port and prints the address
+import * as esbuild from 'esbuild'; import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http'; import { createHash } from 'node:crypto';
+const root = path.resolve(import.meta.dirname, '..'), arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : process.argv[i + 1]; }, out = path.resolve(arg('--out') ?? path.join(root, 'dist')), serve = process.argv.includes('--serve'), dev = serve || process.argv.includes('--dev');
+fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); fs.cpSync(path.join(root, 'public'), out, { recursive: true });
+// the body tracker: the folder carries the version of the library and a mark of the model, so browsers may keep these 23 MB for good and never mix two versions
+const mp = path.join(root, 'node_modules/@mediapipe/tasks-vision'), model = createHash('sha256').update(fs.readFileSync(path.join(out, 'track/pose_landmarker_full.task'))).digest('hex').slice(0, 8), folder = `track-${JSON.parse(fs.readFileSync(path.join(mp, 'package.json'), 'utf8')).version}-${model}`;
+fs.renameSync(path.join(out, 'track'), path.join(out, folder)); for (const f of ['vision_wasm_module_internal.js', 'vision_wasm_module_internal.wasm']) fs.copyFileSync(path.join(mp, 'wasm', f), path.join(out, folder, f));
+const worker = path.join(root, 'src/camera/tracker.worker.ts'), entryPoints = { main: path.join(root, 'src/main.ts'), ...(fs.existsSync(worker) ? { tracker: worker } : {}) };
+// the worker first: the main file has to know its name
+const common = { bundle: true, format: 'esm', target: 'es2023', minify: !dev, sourcemap: dev ? 'inline' : false, outdir: out, entryNames: '[name]-[hash]', chunkNames: 'part-[hash]', metafile: true, logLevel: 'warning', splitting: true };
+let track = ''; if (entryPoints.tracker) { const w = await esbuild.build({ ...common, entryPoints: { tracker: worker }, splitting: false, define: { TRACK: JSON.stringify(folder) } }); track = path.basename(Object.keys(w.metafile.outputs).find((f) => f.endsWith('.js'))); }
+// --steel: only the steel mode, while the others are being worked on
+const only = { name: 'only-steel', setup(b) { if (process.argv.includes('--steel')) { b.onResolve({ filter: /modes\/index\.ts$/ }, () => ({ path: 'none', namespace: 'none' })); b.onLoad({ filter: /.*/, namespace: 'none' }, () => ({ contents: 'export const modes = () => [];', loader: 'js' })); } } };
+const r = await esbuild.build({ ...common, plugins: [only], entryPoints: { main: entryPoints.main }, define: { TRACKER: JSON.stringify(track), TRACK: JSON.stringify(folder), TRACKSIZE: String(['vision_wasm_module_internal.wasm', 'pose_landmarker_full.task'].reduce((n, f) => n + fs.statSync(path.join(out, folder, f)).size, 0)) } }), o = Object.entries(r.metafile.outputs), js = o.find(([, v]) => v.entryPoint?.endsWith('main.ts'));
+fs.writeFileSync(path.join(out, 'index.html'), fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace('%JS%', path.basename(js[0])).replace('%CSS%', path.basename(js[1].cssBundle ?? o.find(([f]) => f.endsWith('.css'))[0])));
+if (serve) {
+  // the same strict headers as online, so that nothing works here that would be blocked there
+  const { SECURITY } = await import('../server/headers.ts'), safe = Object.fromEntries(Object.entries(SECURITY).filter(([k]) => k !== 'Strict-Transport-Security'));
+  const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.webm': 'video/webm' };
+  const s = http.createServer((q, a) => { let f = path.join(out, decodeURIComponent(new URL(q.url, 'http://x').pathname)); if (f.startsWith(out) && fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); if (!f.startsWith(out) || !fs.existsSync(f)) { a.writeHead(404); return a.end(); } a.writeHead(200, { ...safe, 'Content-Type': type[path.extname(f)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }); fs.createReadStream(f).pipe(a); });
+  s.listen(Number(arg('--port') ?? 0), '127.0.0.1', () => { const u = `http://127.0.0.1:${s.address().port}/`; console.log(u); if (arg('--url')) fs.writeFileSync(arg('--url'), u); });
+} else console.log('built', path.relative(process.cwd(), out) || out);
